@@ -231,6 +231,11 @@
       data.forEach(row => {
         const sku = row['SKU'] || row['sku'];
         const marca = row['Marca'] || row['marca'];
+        const nombreProducto =
+          row['Nombre del producto'] ||
+          row['nombre del producto'] ||
+          row['Nombre producto'] ||
+          row['nombre producto'];
         const campo = row['Nombre del campo'] || row['nombre del campo'];
         const valor = row['Valores de especificación'] || row['valores de especificación'];
         
@@ -238,10 +243,14 @@
         
         if (!grouped[sku]) {
           grouped[sku] = {
+            NombreDelProducto: nombreProducto || '',
             SKU: sku,
-            Marca: marca,
+            Marca: marca || '',
             fields: {}
           };
+        } else if (!grouped[sku].NombreDelProducto && nombreProducto) {
+          // Fill product name if it was previously empty
+          grouped[sku].NombreDelProducto = nombreProducto;
         }
         
         if (campo && valor !== undefined && valor !== null) {
@@ -255,9 +264,10 @@
         Object.keys(item.fields).forEach(field => allFields.add(field));
       });
       
-      // Convert to array format
+      // Convert to array format, ensuring "Nombre del producto" is the first column
       const result = Object.values(grouped).map(item => {
         const row = {
+          'Nombre del producto': item.NombreDelProducto || '',
           SKU: item.SKU,
           Marca: item.Marca
         };
