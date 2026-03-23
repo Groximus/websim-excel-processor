@@ -4,7 +4,158 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Excel Processor</title>
-  <link rel="stylesheet" href="styles.css">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Noto Sans', sans-serif;
+      background: #fff;
+      color: #000;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .container {
+      flex: 1;
+      padding: 20px;
+      max-width: 100%;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .upload-section {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .upload-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px 24px;
+      background: #000;
+      color: #fff;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+      transition: opacity 0.2s;
+      min-height: 44px;
+    }
+
+    .upload-btn:active {
+      opacity: 0.8;
+    }
+
+    .process-btn {
+      padding: 16px 24px;
+      background: #000;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      cursor: pointer;
+      transition: opacity 0.2s;
+      min-height: 44px;
+      font-family: inherit;
+    }
+
+    .process-btn:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+
+    .process-btn:not(:disabled):active {
+      opacity: 0.8;
+    }
+
+    .result-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+
+    .actions {
+      display: flex;
+      gap: 12px;
+    }
+
+    .download-btn {
+      padding: 12px 20px;
+      background: #000;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      cursor: pointer;
+      transition: opacity 0.2s;
+      font-family: inherit;
+      min-height: 44px;
+    }
+
+    .download-btn:active {
+      opacity: 0.8;
+    }
+
+    .table-container {
+      flex: 1;
+      overflow: auto;
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th, td {
+      padding: 12px;
+      text-align: left;
+      border-bottom: 1px solid #e0e0e0;
+      white-space: nowrap;
+    }
+
+    th {
+      background: #f5f5f5;
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover {
+      background: #fafafa;
+    }
+
+    @media (max-width: 768px) {
+      .container {
+        padding: 16px;
+      }
+
+      table {
+        font-size: 12px;
+      }
+
+      th, td {
+        padding: 8px;
+      }
+    }
+  </style>
 </head>
 <body>
   <div class="container">
@@ -24,7 +175,136 @@
     </div>
   </div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module">
+    import * as XLSX from 'https://esm.sh/xlsx@0.18.5';
+
+    const fileInput = document.getElementById('file-input');
+    const fileName = document.getElementById('file-name');
+    const processBtn = document.getElementById('process-btn');
+    const resultSection = document.getElementById('result-section');
+    const tableContainer = document.getElementById('table-container');
+    const downloadBtn = document.getElementById('download-btn');
+
+    let currentFile = null;
+    let processedData = null;
+
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) {
+        currentFile = file;
+        fileName.textContent = file.name;
+        processBtn.disabled = false;
+      }
+    });
+
+    processBtn.addEventListener('click', async () => {
+      if (!currentFile) return;
+
+      const data = await readExcelFile(currentFile);
+      processedData = transformData(data);
+      displayTable(processedData);
+      resultSection.hidden = false;
+    });
+
+    downloadBtn.addEventListener('click', () => {
+      if (!processedData) return;
+      downloadExcel(processedData);
+    });
+
+    async function readExcelFile(file) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const workbook = XLSX.read(e.target.result, { type: 'binary' });
+          const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+          const data = XLSX.utils.sheet_to_json(firstSheet);
+          resolve(data);
+        };
+        reader.readAsBinaryString(file);
+      });
+    }
+
+    function transformData(data) {
+      // Group by SKU
+      const grouped = {};
+      
+      data.forEach(row => {
+        const sku = row['SKU'] || row['sku'];
+        const marca = row['Marca'] || row['marca'];
+        const campo = row['Nombre del campo'] || row['nombre del campo'];
+        const valor = row['Valores de especificación'] || row['valores de especificación'];
+        
+        if (!sku) return;
+        
+        if (!grouped[sku]) {
+          grouped[sku] = {
+            SKU: sku,
+            Marca: marca,
+            fields: {}
+          };
+        }
+        
+        if (campo && valor !== undefined && valor !== null) {
+          grouped[sku].fields[campo] = valor;
+        }
+      });
+      
+      // Get all unique field names
+      const allFields = new Set();
+      Object.values(grouped).forEach(item => {
+        Object.keys(item.fields).forEach(field => allFields.add(field));
+      });
+      
+      // Convert to array format
+      const result = Object.values(grouped).map(item => {
+        const row = {
+          SKU: item.SKU,
+          Marca: item.Marca
+        };
+        
+        allFields.forEach(field => {
+          row[field] = item.fields[field] || '';
+        });
+        
+        return row;
+      });
+      
+      return result;
+    }
+
+    function displayTable(data) {
+      if (!data || data.length === 0) {
+        tableContainer.innerHTML = '<p style="padding: 20px;">No data to display</p>';
+        return;
+      }
+      
+      const headers = Object.keys(data[0]);
+      
+      let html = '<table><thead><tr>';
+      headers.forEach(header => {
+        html += `<th>${header}</th>`;
+      });
+      html += '</tr></thead><tbody>';
+      
+      data.forEach(row => {
+        html += '<tr>';
+        headers.forEach(header => {
+          html += `<td>${row[header]}</td>`;
+        });
+        html += '</tr>';
+      });
+      
+      html += '</tbody></table>';
+      tableContainer.innerHTML = html;
+    }
+
+    function downloadExcel(data) {
+      const ws = XLSX.utils.json_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Processed Data');
+      XLSX.writeFile(wb, 'processed_data.xlsx');
+    }
+  </script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
