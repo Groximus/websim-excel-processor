@@ -163,7 +163,7 @@
       <label for="file-input" class="upload-btn">
         <span id="file-name">Select Excel File</span>
       </label>
-      <input type="file" id="file-input" accept=".csv" hidden>
+      <input type="file" id="file-input" accept=".xlsx,.xls,.csv" hidden>
       <button id="process-btn" class="process-btn" disabled>Process</button>
     </div>
 
@@ -191,11 +191,6 @@
     fileInput.addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (file) {
-        const isCSV = file.name.toLowerCase().endsWith('.csv');
-        if (!isCSV) {
-          alert('Please select a CSV file');
-          return;
-        }
         currentFile = file;
         fileName.textContent = file.name;
         processBtn.disabled = false;
@@ -219,41 +214,64 @@
     async function readExcelFile(file) {
       return new Promise((resolve) => {
         const reader = new FileReader();
+        const fileName = file.name.toLowerCase();
 
-        reader.onload = (e) => {
-          const text = e.target.result;
-          const lines = text.split(/\r?\n/).filter(line => line.trim().length > 0);
-          if (lines.length === 0) {
-            resolve([]);
-            return;
-          }
+        // Handle CSV files (semicolon-separated)
+        if (fileName.endsWith('.csv')) {
+          reader.onload = (e) => {
+            const text = e.target.result;
+            const lines = text.split(/\r?\n/).filter(line => line.trim().length > 0);
+            if (lines.length === 0) {
+              resolve([]);
+              return;
+            }
 
-          const headers = lines[0].split(';').map(h => h.trim());
-          const data = lines.slice(1).map(line => {
-            const cols = line.split(';');
-            const row = {};
-            headers.forEach((header, index) => {
-              row[header] = (cols[index] ?? '').trim();
+            const headers = lines[0].split(';').map(h => h.trim());
+            const data = lines.slice(1).map(line => {
+              const cols = line.split(';');
+              const row = {};
+              headers.forEach((header, index) => {
+                row[header] = (cols[index] ?? '').trim();
+              });
+              return row;
             });
-            return row;
-          });
 
-          resolve(data);
-        };
-        reader.readAsText(file, 'utf-8');
+            resolve(data);
+          };
+          reader.readAsText(file, 'utf-8');
+        } else {
+          // Handle Excel files
+          reader.onload = (e) => {
+            const workbook = XLSX.read(e.target.result, { type: 'binary' });
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            const data = XLSX.utils.sheet_to_json(firstSheet);
+            resolve(data);
+          };
+          reader.readAsBinaryString(file);
+        }
       });
     }
 
     function transformData(data) {
-      // Group by Código de referencia del producto (SKU)
+      // Group by SKU
       const grouped = {};
       
       data.forEach(row => {
-        const sku = row['Código de referencia del producto'];
-        const marca = row['Marca'];
-        const nombreProducto = row['Nombre del producto'];
-        const campo = row['Nombre del campo'];
-        const valor = row['Valores de especificación'];
+        const sku =
+          row['SKU'] ||
+          row['sku'] ||
+          row['Código de referencia del producto'] ||
+          row['codigo de referencia del producto'] ||
+          row['Código de referencia'] ||
+          row['codigo de referencia'];
+        const marca = row['Marca'] || row['marca'];
+        const nombreProducto =
+          row['Nombre del producto'] ||
+          row['nombre del producto'] ||
+          row['Nombre producto'] ||
+          row['nombre producto'];
+        const campo = row['Nombre del campo'] || row['nombre del campo'];
+        const valor = row['Valores de especificación'] || row['valores de especificación'];
         
         if (!sku) return;
         
@@ -284,7 +302,7 @@
       const result = Object.values(grouped).map(item => {
         const row = {
           'Nombre del producto': item.NombreDelProducto || '',
-          'Código de referencia del producto': item.SKU,
+          SKU: item.SKU,
           Marca: item.Marca
         };
         
